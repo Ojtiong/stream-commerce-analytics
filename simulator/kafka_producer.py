@@ -19,13 +19,6 @@ producer = Producer(
 def delivery_report(err, msg):
     if err is not None:
         print(f"Delivery failed: {err}")
-    else:
-        print(
-            f"Delivered to {msg.topic()} "
-            f"[partition {msg.partition()}] "
-            f"at offset {msg.offset()}"
-        )
-
 
 def send_event(event: Event) -> None:
     producer.produce(
