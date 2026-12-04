@@ -75,6 +75,48 @@ services:
 
       echo 'Kafka topics initialized.';
       "
+  
+  flink-jobmanager:
+    build:
+      context: ./flink
+
+    image: stream-commerce-flink:2.1.1
+    container_name: stream-commerce-flink-jobmanager
+
+    ports:
+      - "8081:8081"
+
+    command: jobmanager
+
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+
+    volumes:
+      - ../stream-processing:/opt/flink/jobs
+
+
+  flink-taskmanager:
+    build:
+      context: ./flink
+      
+    image: stream-commerce-flink:2.1.1
+    container_name: stream-commerce-flink-taskmanager
+
+    depends_on:
+      - flink-jobmanager
+
+    command: taskmanager
+
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 4
+    
+    volumes:
+    - ../stream-processing:/opt/flink/jobs
 
 volumes:
   kafka-data:
