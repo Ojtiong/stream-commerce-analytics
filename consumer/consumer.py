@@ -40,9 +40,10 @@ def run_consumer():
             event = json.loads(message.value().decode("utf-8"))
 
             print(
-                f"[partition {message.partition()} | "
-                f"offset {message.offset()}] "
-                f"{event['user_id']} -> {event['event_type']}"
+                f"{event['timestamp']} | "
+                f"{event['user_id']} -> "
+                f"{event['event_type']} "
+                f"[partition {message.partition()}]"
             )
 
     except KeyboardInterrupt:

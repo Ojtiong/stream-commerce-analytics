@@ -1,5 +1,6 @@
 import time
 
+from datetime import datetime, timezone
 from customer import simulate_customer_session
 from kafka_producer import producer, send_event
 
@@ -13,6 +14,8 @@ def run_simulator():
             events = simulate_customer_session()
 
             for event in events:
+                event.timestamp = datetime.now(timezone.utc).isoformat()
+                
                 send_event(event)
 
                 print(
