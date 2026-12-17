@@ -96,7 +96,6 @@ services:
     volumes:
       - ../stream-processing:/opt/flink/jobs
 
-
   flink-taskmanager:
     build:
       context: ./flink
@@ -116,7 +115,25 @@ services:
         taskmanager.numberOfTaskSlots: 4
     
     volumes:
-    - ../stream-processing:/opt/flink/jobs
+    - ../stream-processing:/opt/flink/jobs 
+  
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.11
+    container_name: stream-commerce-clickhouse
+
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+
+    environment:
+      CLICKHOUSE_DB: stream_commerce
+      CLICKHOUSE_USER: analytics
+      CLICKHOUSE_PASSWORD: analytics
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
 
 volumes:
   kafka-data:
+  clickhouse-data:

@@ -1,4 +1,6 @@
 import json
+from urllib import request
+from urllib.parse import quote
 from datetime import datetime, timezone
 
 from pyflink.common import (
@@ -6,7 +8,6 @@ from pyflink.common import (
     SimpleStringSchema,
     Time,
     WatermarkStrategy,
-    Types,
 )
 from pyflink.datastream.functions import ProcessWindowFunction
 from pyflink.common.watermark_strategy import TimestampAssigner
@@ -42,11 +43,49 @@ class RevenueWindowProcessFunction(ProcessWindowFunction):
             )
 
             yield (
-                window_start.strftime("%H:%M:%S"),
-                window_end.strftime("%H:%M:%S"),
+                window_start.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+                window_end.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
                 round(revenue, 2),
                 order_count,
             )
+
+def write_to_clickhouse(value):
+    window_start, window_end, revenue, order_count = value
+
+    row = {
+        "window_start": window_start,
+        "window_end": window_end,
+        "revenue": revenue,
+        "order_count": order_count,
+    }
+
+    query = (
+        "INSERT INTO stream_commerce.revenue_windows "
+        "FORMAT JSONEachRow"
+    )
+
+    url = (
+        "http://clickhouse:8123/"
+        "?user=analytics"
+        "&password=analytics"
+        f"&query={quote(query)}"
+    )
+
+    data = (json.dumps(row) + "\n").encode("utf-8")
+
+    req = request.Request(
+        url,
+        data=data,
+        method="POST",
+    )
+
+    with request.urlopen(req, timeout=5) as response:
+        if response.status != 200:
+            raise RuntimeError(
+                f"ClickHouse insert failed: {response.status}"
+            )
+
+    return value
 
 def main():
     env = StreamExecutionEnvironment.get_execution_environment()
@@ -115,7 +154,12 @@ def main():
         )
     )
 
-    window_metrics.print()
+    clickhouse_output = window_metrics.map(
+        write_to_clickhouse
+    )
+
+    #debugging: print the window metrics to the console
+    clickhouse_output.print()
     
     env.execute("E-Commerce Order Stream")
 
