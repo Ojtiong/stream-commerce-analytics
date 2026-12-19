@@ -127,6 +127,8 @@ def write_to_clickhouse(value):
 def main():
     env = StreamExecutionEnvironment.get_execution_environment()
 
+    env.enable_checkpointing(10000)
+
     env.set_parallelism(1)
 
     source = (

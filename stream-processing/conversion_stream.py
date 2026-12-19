@@ -176,7 +176,7 @@ def main():
 
     env.enable_checkpointing(10000)
 
-    env.set_parallelism(1)
+    env.set_parallelism(3)
 
     source = (
         KafkaSource.builder()
