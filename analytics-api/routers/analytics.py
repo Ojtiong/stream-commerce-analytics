@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from database import client
+from database import get_client
 
 
 router = APIRouter(
@@ -10,6 +10,8 @@ router = APIRouter(
 
 @router.get("/revenue")
 def get_revenue():
+    client = get_client()
+
     result = client.query(
         """
         SELECT
@@ -34,6 +36,8 @@ def get_revenue():
 
 @router.get("/overview")
 def get_overview():
+    client = get_client()
+
     revenue_result = client.query(
         """
         SELECT
@@ -80,6 +84,8 @@ def get_overview():
 
 @router.get("/activity")
 def get_activity():
+    client = get_client()
+
     result = client.query(
         """
         SELECT
@@ -110,6 +116,8 @@ def get_activity():
 
 @router.get("/conversion")
 def get_conversion():
+    client = get_client()
+    
     result = client.query(
         """
         SELECT
