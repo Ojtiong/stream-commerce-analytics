@@ -19,7 +19,17 @@ def get_revenue():
             window_end,
             revenue,
             order_count
-        FROM revenue_windows
+        FROM
+        (
+            SELECT
+                window_start,
+                window_end,
+                revenue,
+                order_count
+            FROM revenue_windows
+            ORDER BY window_start DESC
+            LIMIT 30
+        )
         ORDER BY window_start
         """
     )

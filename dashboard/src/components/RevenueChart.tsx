@@ -20,14 +20,22 @@ interface RevenueChartProps {
 }
 
 function RevenueChart({ data }: RevenueChartProps) {
-  const formattedData = data.map((point) => ({
-    ...point,
-    time: new Date(point.window_start).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    }),
-  }));
+  const formattedData = data.map((point) => {
+    const date = new Date(point.window_start);
+
+    return {
+      ...point,
+
+      time: date.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      }),
+
+      fullTime: date.toLocaleString(),
+    };
+  });
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900 p-6">
@@ -53,6 +61,7 @@ function RevenueChart({ data }: RevenueChartProps) {
               dataKey="time"
               stroke="#64748b"
               tick={{ fontSize: 12 }}
+              minTickGap={40}
             />
 
             <YAxis
@@ -62,10 +71,33 @@ function RevenueChart({ data }: RevenueChartProps) {
             />
 
             <Tooltip
+              labelFormatter={(_, payload) => {
+                if (!payload?.length) {
+                  return "";
+                }
+
+                return payload[0].payload.fullTime;
+              }}
               formatter={(value) => [
                 `$${Number(value).toFixed(2)}`,
                 "Revenue",
               ]}
+              contentStyle={{
+                backgroundColor: "#0f172a",
+                border: "1px solid #334155",
+                borderRadius: "8px",
+                color: "#f8fafc",
+              }}
+              labelStyle={{
+                color: "#94a3b8",
+              }}
+              itemStyle={{
+                color: "#34d399",
+              }}
+              cursor={{
+                stroke: "#475569",
+                strokeDasharray: "4 4",
+              }}
             />
 
             <Line
