@@ -83,6 +83,10 @@ services:
     image: stream-commerce-flink:2.1.1
     container_name: stream-commerce-flink-jobmanager
 
+    depends_on:
+      flink-checkpoint-init:
+        condition: service_completed_successfully
+
     ports:
       - "8081:8081"
 
@@ -92,9 +96,11 @@ services:
       - |
         FLINK_PROPERTIES=
         jobmanager.rpc.address: flink-jobmanager
+        execution.checkpointing.dir: file:///opt/flink/checkpoints
 
     volumes:
       - ../stream-processing:/opt/flink/jobs
+      - flink-checkpoints:/opt/flink/checkpoints
 
   flink-taskmanager:
     build:
@@ -113,9 +119,11 @@ services:
         FLINK_PROPERTIES=
         jobmanager.rpc.address: flink-jobmanager
         taskmanager.numberOfTaskSlots: 4
+        execution.checkpointing.dir: file:///opt/flink/checkpoints
     
     volumes:
-    - ../stream-processing:/opt/flink/jobs 
+      - ../stream-processing:/opt/flink/jobs 
+      - flink-checkpoints:/opt/flink/checkpoints
   
   clickhouse:
     image: clickhouse/clickhouse-server:25.11
@@ -133,7 +141,28 @@ services:
 
     volumes:
       - clickhouse-data:/var/lib/clickhouse
+  
+  flink-checkpoint-init:
+    image: stream-commerce-flink:2.1.1
+    container_name: stream-commerce-flink-checkpoint-init
+
+    user: root
+
+    entrypoint: ["/bin/sh", "-c"]
+
+    command: >
+      "
+      echo 'Initializing Flink checkpoint storage';
+
+      chown -R flink:flink /opt/flink/checkpoints;
+
+      echo 'Flink checkpoint storage initialized.';
+      "
+
+    volumes:
+      - flink-checkpoints:/opt/flink/checkpoints
 
 volumes:
   kafka-data:
   clickhouse-data:
+  flink-checkpoints:
