@@ -125,8 +125,7 @@ workload.
 
 ## Backpressure
 
-Under low and moderate load, Flink reported little or no
-backpressure.
+Under low and moderate load, Flink reported little or no backpressure.
 
 During the maximum-throughput test of approximately **18.8K
 events/sec**, the stateful keyed session-processing operator reached
@@ -141,23 +140,106 @@ processing pressure propagates toward upstream operators.
 
 ---
 
-## Hot-Key Observation
+## Hot-Key Optimization
 
-The final conversion aggregation currently uses a constant key:
+Initial load testing identified a hot-key bottleneck in the final
+conversion aggregation.
+
+The original implementation used a constant aggregation key:
 
 ```python
 .key_by(lambda value: "conversion")
 ```
 
-This routes all conversion summaries to a single logical key and
-produces significant data skew in the final window operator.
+Every completed session was therefore assigned the same logical key.
+Although the Flink job used a parallelism of three, all conversion
+summaries were routed to a single downstream subtask.
 
-During testing, the final window operator reported up to **100% data
-skew**.
+During testing, the final window operator reported approximately
+**100% data skew**.
 
-The operator was not the primary bottleneck during the current tests,
-but the design represents a potential scalability limitation at higher
-throughput.
+Subtask metrics confirmed the imbalance. In one test, the final
+operator received approximately:
+
+```text
+Subtask 0 → 2,901 records
+Subtask 1 →     0 records
+Subtask 2 →     0 records
+```
+
+### Optimization
+
+The conversion pipeline was redesigned to retain the session ID in
+each completed session summary and partition the final processing by
+`session_id`:
+
+```python
+.key_by(lambda value: value[1])
+```
+
+This gives Flink a large number of distinct keys that can be
+distributed across the available keyed subtasks.
+
+The resulting architecture is:
+
+```text
+Completed Sessions
+        ↓
+ key_by(session_id)
+        ↓
+ ┌──────┼──────┐
+ ↓      ↓      ↓
+Task 0 Task 1 Task 2
+ ↓      ↓      ↓
+Session-level window results
+        ↓
+    ClickHouse
+        ↓
+Global SUM aggregation
+```
+
+After the change, observed data skew in the final window operator
+decreased from approximately **100% to 2%** during testing.
+
+The other pipeline stages also remained well distributed, with
+observed data skew of approximately:
+
+| Operator | Observed Data Skew |
+|---|---:|
+| Kafka source / preprocessing | 6% |
+| Keyed session processing | 5% |
+| Final window processing | 2% |
+
+This demonstrates that increasing operator parallelism alone does not
+guarantee distributed execution. The keying strategy must also provide
+enough key cardinality for Flink to distribute records across
+subtasks.
+
+### Tradeoff
+
+The optimization moves part of the global aggregation responsibility
+from Flink to ClickHouse.
+
+Instead of producing a single global conversion row per time window,
+Flink now produces distributed session-level window results.
+
+ClickHouse reconstructs the global conversion metrics using:
+
+```sql
+SELECT
+    sum(sessions),
+    sum(viewed),
+    sum(added_to_cart),
+    sum(checked_out),
+    sum(purchased)
+FROM conversion_windows;
+```
+
+This removes the single global Flink hot key but produces more
+intermediate rows for ClickHouse.
+
+A production implementation could further optimize this design using
+multi-stage partial aggregation and batched sink writes.
 
 ---
 
@@ -193,7 +275,7 @@ total slots across the local cluster.
 The conversion stream used a parallelism of three, allowing keyed
 session processing to execute across multiple subtasks.
 
-Events were redistributed using:
+Events are redistributed using:
 
 ```python
 .key_by(lambda event: event["session_id"])
@@ -202,6 +284,13 @@ Events were redistributed using:
 This ensures that all events belonging to the same session are routed
 to the same keyed state partition while different sessions can be
 processed concurrently.
+
+A worker-failure experiment was also performed with two TaskManagers.
+One TaskManager executing active processing tasks was deliberately
+stopped while the second remained available.
+
+Flink restored the affected computation from a completed checkpoint
+and rescheduled work onto the surviving worker.
 
 ---
 
@@ -225,7 +314,7 @@ python simulator/simulator.py --sessions-per-second 500 --duration 30
 ```
 
 Attempts to generate a specified number of customer sessions per
-second and reports the measured event rate.
+second and reports the measured session and event rates.
 
 ### Maximum Throughput
 
@@ -244,6 +333,10 @@ The maximum-throughput test generated approximately:
 - **18,829 events/sec**
 
 over a 30-second test.
+
+The load generator uses the asynchronous `confluent-kafka` producer.
+Messages are queued to librdkafka and delivered to Kafka asynchronously
+rather than flushing after every event.
 
 ---
 
@@ -272,8 +365,14 @@ behaviors:
 6. Persistent Flink checkpoints enabled state recovery after a
    TaskManager failure.
 
-7. A constant aggregation key created a hot-key/data-skew condition,
-   identifying an opportunity for further optimization.
+7. Scaling from one to two TaskManagers demonstrated horizontal worker
+   scaling and task rescheduling.
+
+8. Load testing identified a constant-key aggregation bottleneck that
+   produced approximately **100% data skew**.
+
+9. Redesigning the aggregation around `session_id` reduced observed
+   final-stage data skew from approximately **100% to 2%**.
 
 ---
 
@@ -297,10 +396,16 @@ Performance is affected by:
 - Other workloads running on the host machine
 
 The current ClickHouse sink uses HTTP inserts and does not provide a
-transactional exactly-once sink guarantee. Therefore, Flink's
-checkpoint recovery should not be interpreted as end-to-end
-exactly-once processing across the entire pipeline.
+transactional exactly-once sink guarantee.
+
+Therefore, Flink's checkpoint recovery should not be interpreted as
+end-to-end exactly-once processing across the entire pipeline.
+
+The hot-key optimization also increases the number of intermediate
+rows written to ClickHouse. A production implementation would likely
+use batched writes and multi-stage partial aggregation to reduce sink
+overhead.
 
 These benchmarks are intended to evaluate scaling behavior, fault
-tolerance, backpressure, partition distribution, and pipeline
-bottlenecks rather than establish production capacity.
+tolerance, backpressure, partition distribution, data skew, and
+pipeline bottlenecks rather than establish production capacity.

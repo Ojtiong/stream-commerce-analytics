@@ -79,6 +79,7 @@ class SessionFunnelProcessFunction(KeyedProcessFunction):
         elif event_type == "session_ended":
             yield (
                 event["timestamp"],
+                event["session_id"],
                 1,
                 1 if self.viewed.value() else 0,
                 1 if self.added_to_cart.value() else 0,
@@ -113,13 +114,17 @@ class ConversionWindowProcessFunction(ProcessWindowFunction):
             )
 
             yield (
-                window_start.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-                window_end.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-                element[1],
+                window_start.strftime(
+                    "%Y-%m-%d %H:%M:%S.%f"
+                )[:-3],
+                window_end.strftime(
+                    "%Y-%m-%d %H:%M:%S.%f"
+                )[:-3],
                 element[2],
                 element[3],
                 element[4],
                 element[5],
+                element[6],
             )
 
 def write_to_clickhouse(value):
@@ -241,7 +246,9 @@ def main():
 
     conversion_metrics = (
         session_summaries
-        .key_by(lambda value: "conversion")
+        .key_by(
+            lambda value: value[1]
+        )
         .window(
             TumblingEventTimeWindows.of(
                 Time.seconds(10)
@@ -250,11 +257,12 @@ def main():
         .reduce(
             lambda current, new: (
                 new[0],
-                current[1] + new[1],
+                current[1],
                 current[2] + new[2],
                 current[3] + new[3],
                 current[4] + new[4],
                 current[5] + new[5],
+                current[6] + new[6],
             ),
             ConversionWindowProcessFunction(),
         )
