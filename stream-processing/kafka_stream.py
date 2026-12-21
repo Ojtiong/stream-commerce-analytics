@@ -1,11 +1,16 @@
 import json
-from urllib import request
-from urllib.parse import quote
 from datetime import datetime, timezone
 
+from common.config import (
+    CHECKPOINT_INTERVAL_MS,
+    STREAM_PARALLELISM,
+    WATERMARK_DELAY_SECONDS,
+    WINDOW_SIZE_SECONDS,
+)
+from common.clickhouse import insert_json_each_row
+from common.kafka import create_kafka_source
 from pyflink.common import (
     Duration,
-    SimpleStringSchema,
     Time,
     WatermarkStrategy,
 )
@@ -13,10 +18,6 @@ from pyflink.datastream.functions import ProcessWindowFunction
 from pyflink.common.watermark_strategy import TimestampAssigner
 from pyflink.datastream import StreamExecutionEnvironment
 from pyflink.datastream.window import TumblingEventTimeWindows
-from pyflink.datastream.connectors.kafka import (
-    KafkaOffsetsInitializer,
-    KafkaSource,
-)
 
 class EventTimestampAssigner(TimestampAssigner):
 
@@ -59,49 +60,26 @@ def write_to_clickhouse(value):
         "order_count": order_count,
     }
 
-    query = (
-        "INSERT INTO stream_commerce.revenue_windows "
-        "FORMAT JSONEachRow"
+    insert_json_each_row(
+        "revenue_windows",
+        row,
     )
-
-    url = (
-        "http://clickhouse:8123/"
-        "?user=analytics"
-        "&password=analytics"
-        f"&query={quote(query)}"
-    )
-
-    data = (json.dumps(row) + "\n").encode("utf-8")
-
-    req = request.Request(
-        url,
-        data=data,
-        method="POST",
-    )
-
-    with request.urlopen(req, timeout=5) as response:
-        if response.status != 200:
-            raise RuntimeError(
-                f"ClickHouse insert failed: {response.status}"
-            )
 
     return value
 
 def main():
     env = StreamExecutionEnvironment.get_execution_environment()
 
-    env.enable_checkpointing(10000)
+    env.enable_checkpointing(
+        CHECKPOINT_INTERVAL_MS
+    )
 
-    env.set_parallelism(1)
+    env.set_parallelism(
+        STREAM_PARALLELISM
+    )
 
-    source = (
-        KafkaSource.builder()
-        .set_bootstrap_servers("kafka:29092")
-        .set_topics("ecommerce-events")
-        .set_group_id("flink-ecommerce-consumer")
-        .set_starting_offsets(KafkaOffsetsInitializer.latest())
-        .set_value_only_deserializer(SimpleStringSchema())
-        .build()
+    source = create_kafka_source(
+        "flink-ecommerce-consumer"
     )
 
     raw_stream = env.from_source(
@@ -117,7 +95,9 @@ def main():
     watermark_strategy = (
         WatermarkStrategy
         .for_bounded_out_of_orderness(
-            Duration.of_seconds(2)
+            Duration.of_seconds(
+                WATERMARK_DELAY_SECONDS
+            )
         )
         .with_timestamp_assigner(EventTimestampAssigner())
     )
@@ -143,7 +123,9 @@ def main():
         .key_by(lambda value: value[0])
         .window(
             TumblingEventTimeWindows.of(
-                Time.seconds(10)
+                Time.seconds(
+                    WINDOW_SIZE_SECONDS
+                )
             )
         )
         .reduce(

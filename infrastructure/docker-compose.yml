@@ -97,6 +97,7 @@ services:
         FLINK_PROPERTIES=
         jobmanager.rpc.address: flink-jobmanager
         execution.checkpointing.dir: file:///opt/flink/checkpoints
+      - PYTHONPATH=/opt/flink/jobs
 
     volumes:
       - ../stream-processing:/opt/flink/jobs
@@ -119,6 +120,7 @@ services:
         jobmanager.rpc.address: flink-jobmanager
         taskmanager.numberOfTaskSlots: 3
         execution.checkpointing.dir: file:///opt/flink/checkpoints
+      - PYTHONPATH=/opt/flink/jobs
     
     volumes:
       - ../stream-processing:/opt/flink/jobs 
