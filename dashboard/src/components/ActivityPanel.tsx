@@ -40,7 +40,7 @@ function ActivityPanel({ data }: ActivityPanelProps) {
       value: totals.product_views,
     },
     {
-      label: "Add to Carts",
+      label: "Cart Additions",
       value: totals.add_to_carts,
     },
     {
@@ -50,6 +50,7 @@ function ActivityPanel({ data }: ActivityPanelProps) {
     {
       label: "Orders",
       value: totals.orders,
+      highlight: true,
     },
   ];
 
@@ -61,7 +62,7 @@ function ActivityPanel({ data }: ActivityPanelProps) {
         </h2>
 
         <p className="mt-1 text-sm text-slate-400">
-          Events processed across activity windows
+          Event totals across event-time windows
         </p>
       </div>
 
@@ -69,7 +70,11 @@ function ActivityPanel({ data }: ActivityPanelProps) {
         {metrics.map((metric) => (
           <div
             key={metric.label}
-            className="rounded-lg bg-slate-950/50 p-4"
+            className={`rounded-lg bg-slate-950/50 p-4 ${
+              metric.label === "Orders"
+                ? "col-span-2"
+                : ""
+            }`}
           >
             <p className="text-sm text-slate-400">
               {metric.label}

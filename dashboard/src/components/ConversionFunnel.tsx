@@ -24,7 +24,7 @@ function ConversionFunnel({
     {
       label: "Sessions",
       value: data.sessions,
-      percentage: 100,
+      percentage: data.sessions > 0 ? 100 : 0,
     },
     {
       label: "Viewed Product",
@@ -84,9 +84,12 @@ function ConversionFunnel({
             <div className="h-2 overflow-hidden rounded-full bg-slate-800">
               <div
                 className="h-full rounded-full bg-emerald-400"
-                style={{
-                  width: `${stage.percentage}%`,
-                }}
+                  style={{
+                    width: `${Math.min(
+                      Math.max(stage.percentage, 0),
+                      100
+                    )}%`,
+                  }}
               />
             </div>
 

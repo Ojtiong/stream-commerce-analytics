@@ -45,7 +45,7 @@ function RevenueChart({ data }: RevenueChartProps) {
         </h2>
 
         <p className="mt-1 text-sm text-slate-400">
-          Revenue by processing window
+          Revenue by event-time window
         </p>
       </div>
 
