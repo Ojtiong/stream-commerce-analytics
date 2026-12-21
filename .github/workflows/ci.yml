@@ -7,7 +7,8 @@ on:
     branches: [main]
 
 jobs:
-  test:
+  python:
+    name: Python Checks
     runs-on: ubuntu-latest
 
     steps:
@@ -25,7 +26,43 @@ jobs:
           pip install -r requirements.txt
 
       - name: Check Python syntax
-        run: python -m compileall consumer simulator
+        run: |
+          python -m compileall simulator
+          python -m compileall analytics-api
+          python -m compileall stream-processing
+
+  frontend:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: dashboard
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build dashboard
+        run: npm run build
+
+  infrastructure:
+    name: Infrastructure Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Validate Docker Compose
         run: docker compose -f infrastructure/docker-compose.yml config
