@@ -35,3 +35,6 @@ Thumbs.db
 
 # Docker / local data
 data/
+
+# Benchmark raw output
+benchmark-results/simulator-*.txt

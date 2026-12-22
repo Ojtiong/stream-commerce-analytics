@@ -45,7 +45,7 @@ Apache Flink consumes the event stream through three independent pipelines:
 - **Activity Stream** — aggregates customer activity such as sessions, product views, cart additions, checkouts, and orders.
 - **Conversion Stream** — maintains keyed per-session state and computes conversion-funnel metrics.
 
-Aggregated results are written to ClickHouse and exposed through a FastAPI analytics API. A React dashboard polls the API and visualizes current and historical analytics.
+Aggregated results are written to ClickHouse and exposed through a FastAPI analytics API. A React dashboard polls the API and visualizes the latest metrics.
 
 ## Features
 
@@ -65,6 +65,7 @@ Aggregated results are written to ClickHouse and exposed through a FastAPI analy
 - Dashboard empty states for periods without recent activity
 - Configurable load generator
 - Kafka consumer-lag monitoring
+- Reproducible benchmark runner with automated Kafka lag sampling
 - Backpressure and data-skew analysis
 - Fault-tolerance testing
 - Stream-processing performance benchmarks
@@ -73,39 +74,15 @@ Aggregated results are written to ClickHouse and exposed through a FastAPI analy
 
 ## Dashboard
 
-The React dashboard provides a live view of the analytical results produced by the streaming pipelines.
+The React dashboard provides current and historical analytics including total revenue, orders, average order value, purchase conversion, revenue over time, conversion-funnel metrics, and customer activity.
 
-It includes:
-
-- total revenue,
-- total orders,
-- average order value,
-- purchase conversion rate,
-- revenue over time,
-- session conversion funnel,
-- customer activity metrics,
-- selectable revenue ranges,
-- analytics health and activity status.
-
-Revenue can be viewed across:
-
-```text
-5m | 15m | 1h | All
-```
-
-The `5m`, `15m`, and `1h` ranges are evaluated relative to the current UTC time, allowing recent streaming activity to be separated from persisted historical analytics.
-
-When no revenue exists within the selected period, the dashboard displays an explicit empty state rather than an empty chart.
-
-The status indicator distinguishes system availability from incoming event activity:
+Revenue supports `5m`, `15m`, `1h`, and `All` views. Time-based ranges are evaluated relative to current UTC time. When a selected period contains no revenue, the dashboard shows an explicit empty state.
 
 ```text
 Live     Analytics infrastructure is healthy and recent data is arriving.
 Idle     Analytics infrastructure is healthy but no recent data has arrived.
 Offline  The analytics API or datastore is unavailable.
 ```
-
-This prevents an intentionally stopped event simulator from being incorrectly interpreted as an infrastructure failure.
 
 ## Event Model
 
@@ -275,44 +252,39 @@ The current ClickHouse HTTP sink is not transactional, so checkpoint recovery sh
 
 ## Performance Testing
 
-The project includes a configurable load generator for testing the streaming pipeline under increasing event rates.
+The final v1 benchmark uses a reproducible PowerShell runner that launches the simulator, samples Kafka consumer lag at fixed intervals, captures throughput, and records results to CSV.
 
-Selected benchmark results:
-
-| Target Sessions/s | Actual Sessions/s | Events/s | Observed Behavior |
-|---:|---:|---:|---|
-| 10 | ~10 | 68.3 | No observed pressure |
-| 100 | ~96.7 | 685.6 | No observed pressure |
-| 500 | 417.3 | 2,933.3 | Kafka lag drained to zero |
-| 750 | 616.7 | 4,325.9 | Lag remained recoverable |
-| 1000 | 859.6 | 6,035.8 | Near observed capacity |
-| 1400 | ~942 | 6,621.2 | Persistent lag growth |
-| Unlimited | 2,680.8 | 18,829.0 | Pipeline overloaded |
-
-In the benchmark configuration, the local deployment sustained approximately **6K events/sec** before persistent Kafka consumer lag became visible above that range.
-
-The maximum-throughput producer test generated approximately:
+### Final v1 Benchmark
 
 ```text
-80,437 customer sessions
-564,955 events
-2,680.8 sessions/sec
-18,829 events/sec
+Kafka partitions:       3
+Flink TaskManagers:     3
+Task slots/TaskManager: 3
+Total task slots:       9
+Stream parallelism:     3
+Checkpoint interval:    10 seconds
+Load duration:          30 seconds
+Lag sampling interval:  10 seconds
+Observation window:     180 seconds
+Starting Kafka lag:     0
 ```
 
-over a 30-second run.
+| Mode | Target Sessions/s | Actual Sessions/s | Events/s | Peak Kafka Lag | Recovery |
+|---|---:|---:|---:|---:|---|
+| Controlled | 500 | 449.0 | 3,159.3 | 69,787 | ~70s |
+| Controlled | 750 | 622.8 | 4,385.5 | 128,896 | ~90s |
+| Controlled | 1000 | 808.8 | 5,679.6 | 165,209 | ~120s |
+| Controlled | 1250 | 915.7 | 6,428.0 | 192,854 | ~140s |
+| Controlled | 1500 | 957.8 | **6,732.5** | 201,987 | ~170s |
+| Maximum | Unlimited | **3,340.9** | **23,452.0** | 704,571 | Not within 180s |
 
-At maximum producer throughput, the stateful Flink operator reached 100% busy time and significant upstream backpressure became visible.
+The final deployment recovered from 30-second controlled bursts of up to approximately **6.7K events/sec**, draining Kafka consumer lag to zero within the standardized 180-second observation window.
 
-These measurements were collected on a single development machine running Docker Desktop and represent local benchmark behavior rather than production capacity.
+Under unrestricted producer load, the simulator generated approximately **23.5K events/sec**. This overloaded the processing pipeline, producing a peak sampled lag of approximately **705K records**. Lag decreased after generation stopped but remained at approximately **387K records** at the end of the observation window.
 
-See [docs/benchmarks.md](docs/benchmarks.md) for the complete benchmark methodology and results.
+These measurements describe **burst and recovery behavior**, not sustained zero-lag throughput. All controlled workloads accumulated temporary Kafka lag while the producer was active.
 
-Kafka consumer lag can also be sampled during performance testing with:
-
-```powershell
-.\scripts\monitor-kafka-lag.ps1
-```
+The benchmark runner and recorded results are available in `scripts/run-benchmark.ps1` and `benchmark-results/benchmark-results.csv`. See [docs/benchmarks.md](docs/benchmarks.md) for detailed methodology and diagnostic experiments.
 
 ## Parallelism Experiment
 
@@ -340,9 +312,7 @@ The revenue stream filters completed orders and calculates:
 - total orders,
 - average order value.
 
-The dashboard supports `5m`, `15m`, `1h`, and `All` revenue views.
-
-Time-based ranges are evaluated against the current UTC time so recent activity is separated from persisted historical analytics.
+The dashboard supports `5m`, `15m`, `1h`, and `All` revenue views, with time-based ranges evaluated against current UTC time.
 
 ### Conversion Funnel
 
@@ -362,33 +332,15 @@ Purchased
 
 The dashboard calculates conversion percentages relative to completed sessions.
 
-Conversion metrics represent the number of **sessions** that reached each stage rather than the raw number of events. For example, a session containing multiple product views contributes once to the `Viewed Product` stage.
-
 ### Activity
 
-The activity stream tracks raw event totals including:
+The activity stream tracks event totals including:
 
 - sessions started,
 - product views,
 - cart additions,
 - checkouts,
 - completed orders.
-
-Because Activity measures events while Conversion measures sessions, metrics such as product views and cart additions can be higher in the Activity panel than their corresponding funnel stages.
-
-## Analytics Health
-
-The analytics API exposes a health endpoint that verifies ClickHouse connectivity and checks the freshness of the latest analytical window.
-
-The dashboard maps this information to three states:
-
-```text
-Live     Infrastructure is healthy and analytics are being updated.
-Idle     Infrastructure is healthy but no recent events have arrived.
-Offline  The analytics API or ClickHouse is unavailable.
-```
-
-Health and activity are deliberately treated as separate concepts: an idle event simulator does not imply that the analytics infrastructure has failed.
 
 ## Tech Stack
 
@@ -410,51 +362,26 @@ Health and activity are deliberately treated as separate concepts: an idle event
 
 ```text
 stream-commerce-analytics/
-│
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-│
+├── .github/workflows/ci.yml
 ├── analytics-api/
-│   └── FastAPI analytics service
-│
+├── benchmark-results/
+│   └── benchmark-results.csv
 ├── dashboard/
-│   └── React analytics dashboard
-│
 ├── docs/
 │   ├── benchmarks.md
-│   └── images/
-│       └── dashboard.png
-│
+│   └── images/dashboard.png
 ├── infrastructure/
-│   ├── docker-compose.yml
-│   └── flink/
-│       └── Dockerfile
-│
 ├── scripts/
 │   ├── monitor-kafka-lag.ps1
+│   ├── run-benchmark.ps1
 │   ├── start-infrastructure.ps1
 │   ├── start-flink-jobs.ps1
 │   └── stop-infrastructure.ps1
-│
 ├── simulator/
-│   └── event and customer-session simulator
-│
 ├── stream-processing/
-│   ├── common/
-│   │   ├── config.py
-│   │   ├── kafka.py
-│   │   └── clickhouse.py
-│   │
-│   ├── kafka_stream.py
-│   ├── activity_stream.py
-│   └── conversion_stream.py
-│
 ├── tests/
-│   ├── __init__.py
 │   ├── test_api.py
 │   └── test_simulator.py
-│
 ├── README.md
 └── requirements.txt
 ```
@@ -493,7 +420,7 @@ pip install -r requirements.txt
 .\scripts\start-infrastructure.ps1
 ```
 
-This starts the local Kafka, ClickHouse, Flink JobManager, and three Flink TaskManagers.
+This starts the local Kafka, ClickHouse, Flink JobManager, and Flink TaskManagers.
 
 The Flink Web UI is available at:
 
@@ -559,77 +486,33 @@ Press `Ctrl+C` to stop the simulator.
 
 ## Load Testing
 
-The simulator supports controlled performance tests.
-
-For example:
+The simulator supports controlled and maximum-throughput tests.
 
 ```powershell
 python simulator/simulator.py --sessions-per-second 500 --duration 30
-```
-
-Maximum-throughput mode:
-
-```powershell
 python simulator/simulator.py --max-throughput --duration 30
 ```
 
-The simulator reports measured session and event throughput during the test.
-
-Kafka consumer lag can be monitored independently with:
+For reproducible runs with automated Kafka lag sampling:
 
 ```powershell
-.\scripts\monitor-kafka-lag.ps1
+.\scripts\run-benchmark.ps1 -SessionsPerSecond 500
+.\scripts\run-benchmark.ps1 -MaxThroughput
 ```
 
-Detailed benchmark results are documented in [docs/benchmarks.md](docs/benchmarks.md).
+Results are recorded in `benchmark-results/benchmark-results.csv`.
 
 ## Testing
 
-The project includes automated behavioral tests for the event simulator and analytics API.
-
-The test suite verifies behavior including:
-
-- customer sessions start and end correctly,
-- events within a session maintain consistent identifiers,
-- event IDs are unique,
-- sessions contain product views,
-- purchases require checkout,
-- completed orders contain valid properties,
-- events serialize correctly,
-- invalid revenue ranges return `400 Bad Request`,
-- revenue range queries use the expected time filters,
-- historical revenue queries do not apply a time filter,
-- recent analytics are reported as live,
-- old or missing analytics are reported as idle,
-- ClickHouse failures produce an unavailable health response.
-
-Run the complete test suite with:
+The project includes **15 behavioral tests** covering simulator invariants and analytics API behavior. API tests mock ClickHouse interactions so they can run without the full Docker stack.
 
 ```powershell
 pytest -v
 ```
 
-The current suite contains **15 behavioral tests**.
-
-API tests mock ClickHouse interactions, allowing them to run deterministically without requiring the complete Docker streaming infrastructure.
-
 ## Continuous Integration
 
-GitHub Actions runs automatically on pushes and pull requests to `main`.
-
-The CI pipeline performs:
-
-```text
-Python syntax validation
-        +
-15 behavioral tests
-        +
-React production build
-        +
-Docker Compose validation
-```
-
-The checks are separated into Python, frontend, and infrastructure jobs so failures can be identified independently.
+GitHub Actions runs on pushes and pull requests to `main` and performs Python syntax validation, the 15 behavioral tests, a React production build, and Docker Compose validation.
 
 ## Stopping the Project
 
@@ -649,15 +532,17 @@ This project intentionally exposes several distributed-system tradeoffs.
 
 **Kafka buffering vs. processing capacity:** when producers exceed Flink's sustainable processing rate, Kafka absorbs the backlog through consumer lag.
 
-**Parallelism vs. overhead:** increasing Flink parallelism improves processing capacity but introduces additional serialization, network, state-management, checkpointing, and Python/JVM overhead.
+**Burst tolerance vs. sustained throughput:** the standardized benchmark measures 30-second bursts and recovery; recovering from a burst does not imply the same input rate can be sustained indefinitely without lag growth.
+
+**Parallelism vs. overhead:** increasing Flink parallelism improves processing capacity but introduces additional serialization, network, state-management, and Python/JVM overhead.
 
 **Key distribution vs. global aggregation:** a constant aggregation key created severe data skew. Distributing work by session ID improved parallelism but increased the number of intermediate ClickHouse rows.
 
 **Checkpoint recovery vs. end-to-end guarantees:** Flink can recover operator state from checkpoints, but the current HTTP-based ClickHouse sink does not provide transactional exactly-once delivery.
 
-**Write throughput vs. freshness:** buffering ClickHouse writes can reduce HTTP request overhead, but unmanaged batching can leave partial batches unwritten during idle periods. The current implementation therefore prioritizes analytics correctness and freshness with immediate writes.
+**Write throughput vs. freshness:** unmanaged ClickHouse batching reduced HTTP request overhead but could leave partial batches unwritten during idle periods, so the final implementation prioritizes correctness and freshness with immediate writes.
 
-These tradeoffs were explored through load, scaling, skew, backpressure, worker-failure, and sink-batching experiments rather than being treated only as theoretical concerns.
+These tradeoffs were measured through load, scaling, skew, backpressure, worker-failure, and sink-batching experiments rather than being treated only as theoretical concerns.
 
 ## Future Improvements
 
