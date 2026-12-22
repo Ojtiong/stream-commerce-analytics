@@ -1,12 +1,102 @@
 from fastapi import APIRouter
 from fastapi import HTTPException
 from database import get_client
+from datetime import datetime, timezone
 
 
 router = APIRouter(
     prefix="/analytics",
     tags=["analytics"],
 )
+
+@router.get("/health")
+def get_health():
+    try:
+        client = get_client()
+
+        # Verify that ClickHouse is reachable.
+        client.query("SELECT 1")
+
+        result = client.query(
+            """
+            SELECT greatest(
+                ifNull(
+                    (
+                        SELECT max(window_end)
+                        FROM revenue_windows
+                    ),
+                    toDateTime64(
+                        '1970-01-01 00:00:00',
+                        3,
+                        'UTC'
+                    )
+                ),
+                ifNull(
+                    (
+                        SELECT max(window_end)
+                        FROM activity_windows
+                    ),
+                    toDateTime64(
+                        '1970-01-01 00:00:00',
+                        3,
+                        'UTC'
+                    )
+                ),
+                ifNull(
+                    (
+                        SELECT max(window_end)
+                        FROM conversion_windows
+                    ),
+                    toDateTime64(
+                        '1970-01-01 00:00:00',
+                        3,
+                        'UTC'
+                    )
+                )
+            )
+            """
+        )
+
+        latest_window = result.result_rows[0][0]
+
+        if latest_window.year == 1970:
+            return {
+                "status": "healthy",
+                "activity": "idle",
+                "latest_window": None,
+                "age_seconds": None,
+            }
+
+        if latest_window.tzinfo is None:
+            latest_window = latest_window.replace(
+                tzinfo=timezone.utc
+            )
+
+        now = datetime.now(timezone.utc)
+
+        age_seconds = max(
+            0,
+            (now - latest_window).total_seconds(),
+        )
+
+        activity = (
+            "live"
+            if age_seconds <= 30
+            else "idle"
+        )
+
+        return {
+            "status": "healthy",
+            "activity": activity,
+            "latest_window": latest_window.isoformat(),
+            "age_seconds": round(age_seconds, 1),
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Analytics datastore unavailable",
+        ) from exc
 
 @router.get("/revenue")
 def get_revenue(range: str = "15m"):

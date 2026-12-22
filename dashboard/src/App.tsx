@@ -73,7 +73,13 @@ function MetricCard({
 }
 
 function App() {
-  const [isLive, setIsLive] = useState(false);
+  type SystemStatus =
+    | "live"
+    | "idle"
+    | "offline";
+
+  const [systemStatus, setSystemStatus] =
+    useState<SystemStatus>("offline");
 
   const [overview, setOverview] =
     useState<Overview | null>(null);
@@ -93,6 +99,33 @@ function App() {
   const [revenueRange, setRevenueRange] =
     useState<RevenueRange>("15m");
   
+  const fetchHealth = async () => {
+    try {
+      const response = await fetch(
+        "http://localhost:8000/analytics/health"
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          "Health check failed"
+        );
+      }
+
+      const data = await response.json();
+
+      if (
+        data.status === "healthy" &&
+        data.activity === "live"
+      ) {
+        setSystemStatus("live");
+      } else {
+        setSystemStatus("idle");
+      }
+    } catch {
+      setSystemStatus("offline");
+    }
+  };
+
   const fetchRevenue = async (
     range: RevenueRange
   ) => {
@@ -151,15 +184,24 @@ function App() {
       setConversion(conversionData);
       setActivity(activityData);
 
-      setIsLive(true);
       setError(null);
     } catch (err) {
       if (err instanceof Error) {
         setError(err.message);
       }
-      setIsLive(false);
     }
   };
+  
+  useEffect(() => {
+    fetchHealth();
+
+    const interval = setInterval(
+      fetchHealth,
+      5000
+    );
+
+    return () => clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     fetchAnalytics();
@@ -210,20 +252,28 @@ function App() {
 
           <div
             className={`flex items-center gap-2 text-sm ${
-              isLive
+              systemStatus === "live"
                 ? "text-emerald-400"
-                : "text-red-400"
+                : systemStatus === "idle"
+                  ? "text-amber-400"
+                  : "text-red-400"
             }`}
           >
             <span
               className={`h-2 w-2 rounded-full ${
-                isLive
+                systemStatus === "live"
                   ? "bg-emerald-400"
-                  : "bg-red-400"
+                  : systemStatus === "idle"
+                    ? "bg-amber-400"
+                    : "bg-red-400"
               }`}
             />
 
-            {isLive ? "Live" : "Offline"}
+            {systemStatus === "live"
+              ? "Live"
+              : systemStatus === "idle"
+                ? "Idle"
+                : "Offline"}
           </div>
 
         </header>
