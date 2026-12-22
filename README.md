@@ -2,7 +2,7 @@
 
 A distributed real-time e-commerce event processing and analytics platform built with Apache Kafka, Apache Flink, ClickHouse, FastAPI, and React.
 
-Stream Commerce simulates customer activity, processes events through stateful streaming pipelines, stores analytical results in ClickHouse, and exposes live business metrics through a web dashboard.
+Stream Commerce simulates customer activity, processes events through stateful streaming pipelines, stores analytical results in ClickHouse, and exposes real-time business metrics through an interactive web dashboard.
 
 ![Stream Commerce Analytics Dashboard](docs/images/dashboard.png)
 
@@ -45,7 +45,7 @@ Apache Flink consumes the event stream through three independent pipelines:
 - **Activity Stream** — aggregates customer activity such as sessions, product views, cart additions, checkouts, and orders.
 - **Conversion Stream** — maintains keyed per-session state and computes conversion-funnel metrics.
 
-Aggregated results are written to ClickHouse and exposed through a FastAPI analytics API. A React dashboard polls the API and visualizes the latest metrics.
+Aggregated results are written to ClickHouse and exposed through a FastAPI analytics API. A React dashboard polls the API and visualizes current and historical analytics.
 
 ## Features
 
@@ -59,12 +59,53 @@ Aggregated results are written to ClickHouse and exposed through a FastAPI analy
 - Multi-TaskManager execution
 - ClickHouse analytical storage
 - FastAPI analytics endpoints
-- Live React dashboard
+- Live React analytics dashboard
+- Revenue filtering across `5m`, `15m`, `1h`, and `All` ranges
+- Live / Idle / Offline analytics status
+- Dashboard empty states for periods without recent activity
 - Configurable load generator
 - Kafka consumer-lag monitoring
 - Backpressure and data-skew analysis
 - Fault-tolerance testing
 - Stream-processing performance benchmarks
+- Automated simulator and API tests with pytest
+- GitHub Actions CI for Python, frontend, and infrastructure validation
+
+## Dashboard
+
+The React dashboard provides a live view of the analytical results produced by the streaming pipelines.
+
+It includes:
+
+- total revenue,
+- total orders,
+- average order value,
+- purchase conversion rate,
+- revenue over time,
+- session conversion funnel,
+- customer activity metrics,
+- selectable revenue ranges,
+- analytics health and activity status.
+
+Revenue can be viewed across:
+
+```text
+5m | 15m | 1h | All
+```
+
+The `5m`, `15m`, and `1h` ranges are evaluated relative to the current UTC time, allowing recent streaming activity to be separated from persisted historical analytics.
+
+When no revenue exists within the selected period, the dashboard displays an explicit empty state rather than an empty chart.
+
+The status indicator distinguishes system availability from incoming event activity:
+
+```text
+Live     Analytics infrastructure is healthy and recent data is arriving.
+Idle     Analytics infrastructure is healthy but no recent data has arrived.
+Offline  The analytics API or datastore is unavailable.
+```
+
+This prevents an intentionally stopped event simulator from being incorrectly interpreted as an infrastructure failure.
 
 ## Event Model
 
@@ -267,6 +308,12 @@ These measurements were collected on a single development machine running Docker
 
 See [docs/benchmarks.md](docs/benchmarks.md) for the complete benchmark methodology and results.
 
+Kafka consumer lag can also be sampled during performance testing with:
+
+```powershell
+.\scripts\monitor-kafka-lag.ps1
+```
+
 ## Parallelism Experiment
 
 The stateful conversion pipeline was tested with different levels of parallelism at approximately 6.6K generated events/sec.
@@ -293,6 +340,10 @@ The revenue stream filters completed orders and calculates:
 - total orders,
 - average order value.
 
+The dashboard supports `5m`, `15m`, `1h`, and `All` revenue views.
+
+Time-based ranges are evaluated against the current UTC time so recent activity is separated from persisted historical analytics.
+
 ### Conversion Funnel
 
 The conversion pipeline tracks:
@@ -311,15 +362,33 @@ Purchased
 
 The dashboard calculates conversion percentages relative to completed sessions.
 
+Conversion metrics represent the number of **sessions** that reached each stage rather than the raw number of events. For example, a session containing multiple product views contributes once to the `Viewed Product` stage.
+
 ### Activity
 
-The activity stream tracks event totals including:
+The activity stream tracks raw event totals including:
 
 - sessions started,
 - product views,
 - cart additions,
 - checkouts,
 - completed orders.
+
+Because Activity measures events while Conversion measures sessions, metrics such as product views and cart additions can be higher in the Activity panel than their corresponding funnel stages.
+
+## Analytics Health
+
+The analytics API exposes a health endpoint that verifies ClickHouse connectivity and checks the freshness of the latest analytical window.
+
+The dashboard maps this information to three states:
+
+```text
+Live     Infrastructure is healthy and analytics are being updated.
+Idle     Infrastructure is healthy but no recent events have arrived.
+Offline  The analytics API or ClickHouse is unavailable.
+```
+
+Health and activity are deliberately treated as separate concepts: an idle event simulator does not imply that the analytics infrastructure has failed.
 
 ## Tech Stack
 
@@ -332,6 +401,8 @@ The activity stream tracks event totals including:
 | Analytics API | FastAPI |
 | Frontend | React, TypeScript, Vite |
 | Visualization | Recharts |
+| Testing | pytest |
+| CI | GitHub Actions |
 | Infrastructure | Docker Compose |
 | Kafka Client | confluent-kafka |
 
@@ -339,6 +410,10 @@ The activity stream tracks event totals including:
 
 ```text
 stream-commerce-analytics/
+│
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 │
 ├── analytics-api/
 │   └── FastAPI analytics service
@@ -357,6 +432,7 @@ stream-commerce-analytics/
 │       └── Dockerfile
 │
 ├── scripts/
+│   ├── monitor-kafka-lag.ps1
 │   ├── start-infrastructure.ps1
 │   ├── start-flink-jobs.ps1
 │   └── stop-infrastructure.ps1
@@ -364,15 +440,23 @@ stream-commerce-analytics/
 ├── simulator/
 │   └── event and customer-session simulator
 │
-└── stream-processing/
-    ├── common/
-    │   ├── config.py
-    │   ├── kafka.py
-    │   └── clickhouse.py
-    │
-    ├── kafka_stream.py
-    ├── activity_stream.py
-    └── conversion_stream.py
+├── stream-processing/
+│   ├── common/
+│   │   ├── config.py
+│   │   ├── kafka.py
+│   │   └── clickhouse.py
+│   │
+│   ├── kafka_stream.py
+│   ├── activity_stream.py
+│   └── conversion_stream.py
+│
+├── tests/
+│   ├── __init__.py
+│   ├── test_api.py
+│   └── test_simulator.py
+│
+├── README.md
+└── requirements.txt
 ```
 
 ## Getting Started
@@ -409,7 +493,7 @@ pip install -r requirements.txt
 .\scripts\start-infrastructure.ps1
 ```
 
-This starts the local Kafka, ClickHouse, Flink JobManager, and Flink TaskManagers.
+This starts the local Kafka, ClickHouse, Flink JobManager, and three Flink TaskManagers.
 
 The Flink Web UI is available at:
 
@@ -475,7 +559,7 @@ Press `Ctrl+C` to stop the simulator.
 
 ## Load Testing
 
-The simulator also supports controlled performance tests.
+The simulator supports controlled performance tests.
 
 For example:
 
@@ -491,7 +575,61 @@ python simulator/simulator.py --max-throughput --duration 30
 
 The simulator reports measured session and event throughput during the test.
 
+Kafka consumer lag can be monitored independently with:
+
+```powershell
+.\scripts\monitor-kafka-lag.ps1
+```
+
 Detailed benchmark results are documented in [docs/benchmarks.md](docs/benchmarks.md).
+
+## Testing
+
+The project includes automated behavioral tests for the event simulator and analytics API.
+
+The test suite verifies behavior including:
+
+- customer sessions start and end correctly,
+- events within a session maintain consistent identifiers,
+- event IDs are unique,
+- sessions contain product views,
+- purchases require checkout,
+- completed orders contain valid properties,
+- events serialize correctly,
+- invalid revenue ranges return `400 Bad Request`,
+- revenue range queries use the expected time filters,
+- historical revenue queries do not apply a time filter,
+- recent analytics are reported as live,
+- old or missing analytics are reported as idle,
+- ClickHouse failures produce an unavailable health response.
+
+Run the complete test suite with:
+
+```powershell
+pytest -v
+```
+
+The current suite contains **15 behavioral tests**.
+
+API tests mock ClickHouse interactions, allowing them to run deterministically without requiring the complete Docker streaming infrastructure.
+
+## Continuous Integration
+
+GitHub Actions runs automatically on pushes and pull requests to `main`.
+
+The CI pipeline performs:
+
+```text
+Python syntax validation
+        +
+15 behavioral tests
+        +
+React production build
+        +
+Docker Compose validation
+```
+
+The checks are separated into Python, frontend, and infrastructure jobs so failures can be identified independently.
 
 ## Stopping the Project
 
@@ -511,23 +649,24 @@ This project intentionally exposes several distributed-system tradeoffs.
 
 **Kafka buffering vs. processing capacity:** when producers exceed Flink's sustainable processing rate, Kafka absorbs the backlog through consumer lag.
 
-**Parallelism vs. overhead:** increasing Flink parallelism improves processing capacity but introduces additional serialization, network, state-management, and Python/JVM overhead.
+**Parallelism vs. overhead:** increasing Flink parallelism improves processing capacity but introduces additional serialization, network, state-management, checkpointing, and Python/JVM overhead.
 
 **Key distribution vs. global aggregation:** a constant aggregation key created severe data skew. Distributing work by session ID improved parallelism but increased the number of intermediate ClickHouse rows.
 
 **Checkpoint recovery vs. end-to-end guarantees:** Flink can recover operator state from checkpoints, but the current HTTP-based ClickHouse sink does not provide transactional exactly-once delivery.
 
-These tradeoffs were measured through load, scaling, skew, backpressure, and worker-failure experiments rather than being treated only as theoretical concerns.
+**Write throughput vs. freshness:** buffering ClickHouse writes can reduce HTTP request overhead, but unmanaged batching can leave partial batches unwritten during idle periods. The current implementation therefore prioritizes analytics correctness and freshness with immediate writes.
+
+These tradeoffs were explored through load, scaling, skew, backpressure, worker-failure, and sink-batching experiments rather than being treated only as theoretical concerns.
 
 ## Future Improvements
 
 Potential improvements include:
 
-- batched ClickHouse writes,
+- checkpoint-aware batched ClickHouse writes,
 - transactional or idempotent sink semantics,
 - multi-stage partial aggregation,
-- automated integration tests,
-- additional dashboard time-range controls,
+- full end-to-end integration testing,
 - containerized API and frontend services,
 - production deployment configuration,
 - metrics and observability with Prometheus/Grafana.
