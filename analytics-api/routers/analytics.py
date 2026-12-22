@@ -100,13 +100,19 @@ def get_health():
 
 @router.get("/revenue")
 def get_revenue(range: str = "15m"):
-    client = get_client()
-
     range_minutes = {
         "5m": 5,
         "15m": 15,
         "1h": 60,
     }
+
+    if range not in range_minutes and range != "all":
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid revenue range",
+        )
+
+    client = get_client()
 
     if range == "all":
         result = client.query(
@@ -121,7 +127,7 @@ def get_revenue(range: str = "15m"):
             """
         )
 
-    elif range in range_minutes:
+    else:
         minutes = range_minutes[range]
 
         result = client.query(
@@ -136,12 +142,6 @@ def get_revenue(range: str = "15m"):
                 now('UTC') - INTERVAL {minutes} MINUTE
             ORDER BY window_start
             """
-        )
-
-    else:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid revenue range",
         )
 
     return [
