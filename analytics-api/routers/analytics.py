@@ -43,10 +43,7 @@ def get_revenue(range: str = "15m"):
                 order_count
             FROM revenue_windows
             WHERE window_start >=
-            (
-                SELECT max(window_start)
-                FROM revenue_windows
-            ) - INTERVAL {minutes} MINUTE
+                now('UTC') - INTERVAL {minutes} MINUTE
             ORDER BY window_start
             """
         )

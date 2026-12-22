@@ -81,65 +81,94 @@ function RevenueChart({ data, range, onRangeChange }: RevenueChartProps) {
     </div>
 
       <div className="h-80">
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={formattedData}>
-            <CartesianGrid
-              strokeDasharray="3 3"
-              stroke="#1e293b"
-            />
+        {data.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center rounded-lg border border-dashed border-slate-800 bg-slate-950/20">
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-slate-800/60">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                className="h-5 w-5 text-slate-400"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M3 17l5-5 4 4 8-8"
+                />
+              </svg>
+            </div>
 
-            <XAxis
-              dataKey="time"
-              stroke="#64748b"
-              tick={{ fontSize: 12 }}
-              minTickGap={40}
-            />
+            <p className="text-sm font-medium text-slate-300">
+              No revenue activity
+            </p>
 
-            <YAxis
-              stroke="#64748b"
-              tick={{ fontSize: 12 }}
-              tickFormatter={(value) => `$${value}`}
-            />
+            <p className="mt-1 text-sm text-slate-500">
+              No orders were recorded in the selected time range.
+            </p>
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={formattedData}>
+              <CartesianGrid
+                strokeDasharray="3 3"
+                stroke="#1e293b"
+              />
 
-            <Tooltip
-              labelFormatter={(_, payload) => {
-                if (!payload?.length) {
-                  return "";
-                }
+              <XAxis
+                dataKey="time"
+                stroke="#64748b"
+                tick={{ fontSize: 12 }}
+                minTickGap={40}
+              />
 
-                return payload[0].payload.fullTime;
-              }}
-              formatter={(value) => [
-                `$${Number(value).toFixed(2)}`,
-                "Revenue",
-              ]}
-              contentStyle={{
-                backgroundColor: "#0f172a",
-                border: "1px solid #334155",
-                borderRadius: "8px",
-                color: "#f8fafc",
-              }}
-              labelStyle={{
-                color: "#94a3b8",
-              }}
-              itemStyle={{
-                color: "#34d399",
-              }}
-              cursor={{
-                stroke: "#475569",
-                strokeDasharray: "4 4",
-              }}
-            />
+              <YAxis
+                stroke="#64748b"
+                tick={{ fontSize: 12 }}
+                tickFormatter={(value) => `$${value}`}
+              />
 
-            <Line
-              type="monotone"
-              dataKey="revenue"
-              stroke="#34d399"
-              strokeWidth={2}
-              dot={false}
-            />
-          </LineChart>
-        </ResponsiveContainer>
+              <Tooltip
+                labelFormatter={(_, payload) => {
+                  if (!payload?.length) {
+                    return "";
+                  }
+
+                  return payload[0].payload.fullTime;
+                }}
+                formatter={(value) => [
+                  `$${Number(value).toFixed(2)}`,
+                  "Revenue",
+                ]}
+                contentStyle={{
+                  backgroundColor: "#0f172a",
+                  border: "1px solid #334155",
+                  borderRadius: "8px",
+                  color: "#f8fafc",
+                }}
+                labelStyle={{
+                  color: "#94a3b8",
+                }}
+                itemStyle={{
+                  color: "#34d399",
+                }}
+                cursor={{
+                  stroke: "#475569",
+                  strokeDasharray: "4 4",
+                }}
+              />
+
+              <Line
+                type="monotone"
+                dataKey="revenue"
+                stroke="#34d399"
+                strokeWidth={2}
+                dot={false}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        )}
       </div>
     </div>
   );
