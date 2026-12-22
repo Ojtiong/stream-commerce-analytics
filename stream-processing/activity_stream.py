@@ -103,7 +103,6 @@ def write_to_clickhouse(value):
 
     return value
 
-
 def main():
     env = StreamExecutionEnvironment.get_execution_environment()
 

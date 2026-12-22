@@ -11,7 +11,10 @@ from common.config import (
 )
 
 
-def insert_json_each_row(table, row):
+def insert_json_each_rows(table, rows):
+    if not rows:
+        return
+
     query = (
         f"INSERT INTO {CLICKHOUSE_DATABASE}.{table} "
         "FORMAT JSONEachRow"
@@ -25,7 +28,11 @@ def insert_json_each_row(table, row):
     )
 
     data = (
-        json.dumps(row) + "\n"
+        "\n".join(
+            json.dumps(row)
+            for row in rows
+        )
+        + "\n"
     ).encode("utf-8")
 
     req = request.Request(
@@ -43,3 +50,10 @@ def insert_json_each_row(table, row):
                 "ClickHouse insert failed: "
                 f"{response.status}"
             )
+
+
+def insert_json_each_row(table, row):
+    insert_json_each_rows(
+        table,
+        [row],
+    )

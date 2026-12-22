@@ -138,13 +138,10 @@ def main():
         )
     )
 
-    clickhouse_output = window_metrics.map(
+    output = window_metrics.map(
         write_to_clickhouse
     )
 
-    #debugging: print the window metrics to the console
-    clickhouse_output.print()
-    
     env.execute("E-Commerce Order Stream")
 
 
