@@ -30,6 +30,9 @@ jobs:
           python -m compileall simulator
           python -m compileall analytics-api
           python -m compileall stream-processing
+      
+      - name: Run unit tests
+        run: pytest -v
 
   frontend:
     name: Frontend Build
