@@ -15,11 +15,15 @@ interface RevenuePoint {
   order_count: number;
 }
 
+type RevenueRange = "5m" | "15m" | "1h" | "all";
+
 interface RevenueChartProps {
   data: RevenuePoint[];
+  range: RevenueRange;
+  onRangeChange: (range: RevenueRange) => void;
 }
 
-function RevenueChart({ data }: RevenueChartProps) {
+function RevenueChart({ data, range, onRangeChange }: RevenueChartProps) {
   const formattedData = data.map((point) => {
     const date = new Date(point.window_start);
 
@@ -39,7 +43,8 @@ function RevenueChart({ data }: RevenueChartProps) {
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900 p-6">
-      <div className="mb-6">
+      <div className="mb-6 flex items-start justify-between gap-4">
+      <div>
         <h2 className="text-lg font-semibold text-white">
           Revenue
         </h2>
@@ -48,6 +53,32 @@ function RevenueChart({ data }: RevenueChartProps) {
           Revenue by event-time window
         </p>
       </div>
+
+      <div className="flex rounded-lg bg-slate-950/50 p-1">
+        {(
+          [
+            ["5m", "5m"],
+            ["15m", "15m"],
+            ["1h", "1h"],
+            ["all", "All"],
+          ] as [RevenueRange, string][]
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => onRangeChange(value)}
+            aria-pressed={range === value}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              range === value
+                ? "bg-slate-800 text-emerald-400"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
 
       <div className="h-80">
         <ResponsiveContainer width="100%" height="100%">

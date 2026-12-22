@@ -48,6 +48,8 @@ interface ActivityData {
   orders: number;
 }
 
+type RevenueRange = "5m" | "15m" | "1h" | "all";
+
 function MetricCard({
   label,
   value,
@@ -88,23 +90,47 @@ function App() {
   const [activity, setActivity] =
     useState<ActivityData[]>([]);
   
+  const [revenueRange, setRevenueRange] =
+    useState<RevenueRange>("15m");
+  
+  const fetchRevenue = async (
+    range: RevenueRange
+  ) => {
+    try {
+      const response = await fetch(
+        `http://localhost:8000/analytics/revenue?range=${range}`
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          "Failed to fetch revenue"
+        );
+      }
+
+      const data = await response.json();
+
+      setRevenue(data);
+    } catch (err) {
+      if (err instanceof Error) {
+        setError(err.message);
+      }
+    }
+  };
+  
   const fetchAnalytics = async () => {
     try {
       const [
         overviewResponse,
-        revenueResponse,
         conversionResponse,
         activityResponse,
       ] = await Promise.all([
         fetch("http://localhost:8000/analytics/overview"),
-        fetch("http://localhost:8000/analytics/revenue"),
         fetch("http://localhost:8000/analytics/conversion"),
         fetch("http://localhost:8000/analytics/activity"),
       ]);
 
       if (
         !overviewResponse.ok ||
-        !revenueResponse.ok ||
         !conversionResponse.ok ||
         !activityResponse.ok
       ) {
@@ -113,18 +139,15 @@ function App() {
 
       const [
         overviewData,
-        revenueData,
         conversionData,
         activityData,
       ] = await Promise.all([
         overviewResponse.json(),
-        revenueResponse.json(),
         conversionResponse.json(),
         activityResponse.json(),
       ]);
 
       setOverview(overviewData);
-      setRevenue(revenueData);
       setConversion(conversionData);
       setActivity(activityData);
 
@@ -148,6 +171,17 @@ function App() {
 
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    fetchRevenue(revenueRange);
+
+    const interval = setInterval(
+      () => fetchRevenue(revenueRange),
+      5000
+    );
+
+    return () => clearInterval(interval);
+  }, [revenueRange]);
 
   if (!overview) {
     return (
@@ -235,7 +269,11 @@ function App() {
         </section>
 
         <section className="mt-6">
-          <RevenueChart data={revenue} />
+          <RevenueChart
+            data={revenue}
+            range={revenueRange}
+            onRangeChange={setRevenueRange}
+          />
         </section>
 
         <section className="mt-6 grid gap-6 lg:grid-cols-2">

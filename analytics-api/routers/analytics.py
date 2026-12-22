@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-
+from fastapi import HTTPException
 from database import get_client
 
 
@@ -9,30 +9,53 @@ router = APIRouter(
 )
 
 @router.get("/revenue")
-def get_revenue():
+def get_revenue(range: str = "15m"):
     client = get_client()
 
-    result = client.query(
-        """
-        SELECT
-            window_start,
-            window_end,
-            revenue,
-            order_count
-        FROM
-        (
+    range_minutes = {
+        "5m": 5,
+        "15m": 15,
+        "1h": 60,
+    }
+
+    if range == "all":
+        result = client.query(
+            """
             SELECT
                 window_start,
                 window_end,
                 revenue,
                 order_count
             FROM revenue_windows
-            ORDER BY window_start DESC
-            LIMIT 30
+            ORDER BY window_start
+            """
         )
-        ORDER BY window_start
-        """
-    )
+
+    elif range in range_minutes:
+        minutes = range_minutes[range]
+
+        result = client.query(
+            f"""
+            SELECT
+                window_start,
+                window_end,
+                revenue,
+                order_count
+            FROM revenue_windows
+            WHERE window_start >=
+            (
+                SELECT max(window_start)
+                FROM revenue_windows
+            ) - INTERVAL {minutes} MINUTE
+            ORDER BY window_start
+            """
+        )
+
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid revenue range",
+        )
 
     return [
         {
